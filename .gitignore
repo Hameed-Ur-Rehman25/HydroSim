@@ -1,0 +1,16 @@
+# tools, builds and files written while running
+.DS_Store
+.tools/
+/hydro
+/viewer/viewer
+*.tmp
+*.log
+*.bin
+/state.txt
+/bed.txt
+/commands.txt
+/bench_state.txt
+/bench_raw.txt
+# private study notes
+/viva.html
+/simple/
