@@ -1,0 +1,11 @@
+scene,mode,runs,time_s,speedup,comm_pct
+dam,hybrid_off,4,1.7199,2.987,34.7
+dam,hybrid_on,4,1.5611,3.291,17.6
+dam,mpi_off,5,1.9882,2.584,45.6
+dam,mpi_on,5,1.6814,3.055,24.2
+dam,openmp,5,1.5331,3.351,0.0
+dam,sequential,5,5.137,1.0,0.0
+flat,hybrid_on,3,1.6466,3.351,2.2
+flat,mpi_on,3,1.6453,3.354,5.2
+flat,openmp,3,1.6099,3.427,0.0
+flat,sequential,3,5.5179,1.0,0.0
