@@ -60,6 +60,7 @@ static double *Fx, *Fy;          /* face fluxes */
 static double comm_time = 0.0;
 static int *start;               /* rank r owns rows start[r] .. start[r+1]-1 */
 static double work_time = 0.0;   /* own computing time since the last balance check */
+static int moves = 0;            /* how often rows were moved */
 static double balance = 1.1;     /* move rows if slowest / average exceeds this; 0 = never */
 
 static int scene = STREET, gate_open = 0, paused = 0, generation = 0;
@@ -474,6 +475,7 @@ static void rebalance(void) {
         top = move_rows(top, sizeof *top, to);
         inflow = move_rows(inflow, sizeof *inflow, to);
         mat = move_rows(mat, sizeof *mat, to);
+        if (memcmp(start, to, sizeof to)) moves++;
         memcpy(start, to, sizeof to);
         row0 = start[rank];
         rows = start[rank + 1] - row0;
@@ -748,9 +750,9 @@ int main(int argc, char **argv) {
         if (rank == 0) {
             printf("rows per rank:");
             for (int r = 0; r < size; r++) printf(" %d", start[r + 1] - start[r]);
-            printf("\nRESULT scenario=%s ranks=%d threads=%d N=%d steps=%ld sim_time=%.4f "
+            printf(" (moved %d times)\nRESULT scenario=%s ranks=%d threads=%d N=%d steps=%ld sim_time=%.4f "
                    "time=%.4f comm=%.4f mass0=%.6f mass1=%.6f\n",
-                   name, size, threads, N, steps, sim_time, elapsed, comm, water0, water1);
+                   moves, name, size, threads, N, steps, sim_time, elapsed, comm, water0, water1);
         }
     }
     MPI_Finalize();

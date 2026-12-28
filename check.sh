@@ -9,7 +9,7 @@ for s in street dam river flat; do
   run 1 64 400 1 $s "$d/a" >/dev/null && BALANCE=1 run 4 64 400 2 $s "$d/b" >"$d/r" || fail "$s did not run"
   cmp "$d/a" "$d/b" || fail "$s: serial and parallel differ"
   grep -qi -e nan -e inf "$d/a" && fail "$s: NaN"
-  grep -q "rank: 16 16 16 16" "$d/r" && fail "$s: load balancing moved no rows"
+  grep -q "moved 0 times" "$d/r" && fail "$s: load balancing moved no rows"
   echo "PASS: $s, serial and parallel results are identical ($(head -1 "$d/r"))"
 done
 
