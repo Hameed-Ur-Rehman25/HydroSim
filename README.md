@@ -142,7 +142,3 @@ Scenes are `street`, `dam`, `river`, `flat` and `lake`. Set `BALANCE=0` to turn 
 - Ripples, foam, rain streaks and trees are only visual. They do not affect the water.
 - Default rain (720 mm/h) is far heavier than real rain, so that it shows quickly.
 - CPU speedup was measured on one 4-core computer. It was not tested on a cluster.
-
-## Credits
-
-Built with help from Claude, an AI coding assistant.
