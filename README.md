@@ -1,24 +1,53 @@
-# HydroSim (C, MPI + OpenMP)
+# HydroSim
 
-A 2D shallow-water simulator for street flooding, dams and rivers. The solver
-is written in C and runs in parallel with MPI (the grid is split across
-processes) and OpenMP (threads inside each process). A web page shows the
-result in 3D. For teaching only, not for real flood prediction.
+**A hybrid parallel flood simulator in C, using MPI, OpenMP and CUDA.**
+
+HydroSim simulates water flowing through a street, a dam and a river, and shows
+it live in 3D in the browser. It was built as a university project for Parallel
+and Distributed Computing. It is for teaching, not for real flood prediction.
 
 ![Flooded street in the 3D view](screenshots/1-street-flood.jpg)
 
 | Dam break | River |
 |---|---|
-| ![Dam](screenshots/3-dam-break.jpg) | ![River](screenshots/4-river.jpg) |
+| ![Water bursting through a dam gate](screenshots/3-dam-break.jpg) | ![A winding river seen from above](screenshots/4-river.jpg) |
 
-## Run
+## Highlights
+
+- **Hybrid parallel solver:** MPI splits the grid between processes, and OpenMP splits each part between threads.
+- **Load balancing:** slow processes give rows to faster ones while the program runs.
+- **CUDA version:** up to 39.7 times faster on a Tesla T4 than on one CPU core of the same machine.
+- **Live 3D view:** pour water, place blocks, open the dam gate, and change rain, inflow and viscosity.
+- **Tested:** parallel runs give exactly the same result as sequential runs, and a dam break matches the exact solution.
+
+## Quick start
+
+You need a C compiler, an MPI library, OpenMP, Python 3 and a browser with WebGL2.
 
 ```sh
+# Ubuntu
+sudo apt install build-essential openmpi-bin libopenmpi-dev python3
+
+git clone https://github.com/Hameed-Ur-Rehman25/HydroSim.git
+cd HydroSim
 ./run.sh            # or: ./run.sh dam, ./run.sh river
 ```
 
-This builds the solver, starts it, and opens http://127.0.0.1:8765/web/.
-Ctrl-C stops everything. Options: `N=256 RANKS=4 THREADS=1 PORT=8765 ./run.sh`.
+Then open http://127.0.0.1:8765/web/. Press Ctrl-C to stop. You can change the
+defaults: `N=256 RANKS=4 THREADS=1 PORT=8765 ./run.sh`.
+
+**macOS:** Apple's compiler has no OpenMP of its own. The Makefile looks for Open
+MPI and llvm-openmp in `.tools/mpi`, which you can create with conda:
+
+```sh
+conda create -p .tools/mpi -c conda-forge openmpi llvm-openmp
+```
+
+HydroSim was developed and tested on macOS (Intel). The CPU solver and the CUDA
+version were also built and run on Google Colab (Linux). The full 3D view has
+not been tested on Linux.
+
+## Controls
 
 | Input | Action |
 |---|---|
@@ -26,86 +55,94 @@ Ctrl-C stops everything. Options: `N=256 RANKS=4 THREADS=1 PORT=8765 ./run.sh`.
 | Right-drag or Shift-drag | turn the view |
 | Wheel | zoom |
 | Right-click / middle-click | place / remove a block |
-| Panel | scene, view, pause, reset, gate, rain, inflow, viscosity, speed |
+| Panel | scene, colour view, pause, reset, gate, rain, inflow, viscosity, speed |
 
 The solver log is at the bottom left of the page and in `solver.log`.
 
-## Files
+## How it works
 
-- `src/hydro.c`: the solver.
-- `web/`: the 3D page (WebGL2, no libraries). `serve.py`: its local server.
-- `check.sh`, `bench.sh`: tests and benchmark (`make check`, `make bench`).
-- `viewer/viewer.c`: older, simple 2D viewer in C (`make viewer/viewer`).
+The ground is a grid of 1 m cells. Each cell stores water depth, speed in two
+directions and dye. One time step does this:
 
-Batch run: `mpirun -np P ./hydro N STEPS THREADS [street|dam|river|flat|lake] [state.txt]`.
-Set `BALANCE=0` to turn load balancing off.
+1. Every process finds its fastest wave, and `MPI_Allreduce` picks the largest to set a safe step size.
+2. Neighbouring processes swap 2 ghost rows with `MPI_Irecv` and `MPI_Isend`.
+3. OpenMP threads compute the flow through every cell face, then update the cells. Flows are stored first and applied after, so no two threads write the same cell.
+4. Steps 2 and 3 run a second time for second-order accuracy.
+5. Rain, inflow, drains and ground friction are added.
 
-## Requirements
+Every 20 steps the processes compare their computing time. If the slowest is more
+than 1.1 times the average, rows move to faster processes with `MPI_Alltoallv`.
 
-A C compiler, an MPI library with OpenMP support, Python 3 and a browser with
-WebGL2. On Ubuntu: `sudo apt install build-essential openmpi-bin libopenmpi-dev`.
-Built and tested on macOS (Intel) with Open MPI and llvm-openmp from conda-forge,
-placed in `.tools/mpi` (not included here because of its size).
+**Numerical method:** shallow water equations, finite volume, MUSCL
+reconstruction, HLL flux, hydrostatic reconstruction for uneven ground, Heun time
+stepping and Manning friction.
 
-## Method
+## Performance
 
-- Finite volume, second order: MUSCL reconstruction, HLL flux, Heun time stepping.
-- Hydrostatic reconstruction for uneven ground, Manning friction.
-- MPI: rows are split across ranks, with 2 ghost rows swapped by `MPI_Irecv` / `MPI_Isend`.
-- OpenMP: loops over rows. Fluxes are computed first and applied after, so threads never write the same cell.
+Dam scene, 512 x 512 cells, 100 steps, fastest of 4 to 5 runs on a 4-core Intel Mac:
 
-- Load balancing: every 20 steps the ranks compare their computing time. If the slowest is
-  more than 1.1 x the average, rows move from slow ranks to fast ones (`MPI_Alltoallv`).
-
-## Screenshots
-
-See `screenshots/` for the speed view and full-size images.
-
-## Checks (`make check`)
-
-- Serial and parallel (4 ranks x 2 threads) results are identical, also while load balancing moves rows.
-- Still water around an island stays still.
-- A dam break on flat ground matches the exact depth (1.4536 m) and loses no water.
-
-## Benchmark (`make bench`)
-
-512 x 512, 100 steps, on a 4-core Intel Mac. The modes were run in turn, round
-after round, and the fastest time of each is shown. Other programs were open,
-so small differences between modes are not meaningful.
-
-Dam scene (uneven work):
-
-| mode | ranks x threads | time (s) | speedup | efficiency | comm (%) |
+| Mode | Processes x threads | Time (s) | Speedup | Efficiency | MPI time |
 |---|---|---|---|---|---|
-| sequential | 1 x 1 | 5.137 | 1.00 | 1.00 | 0.0 |
-| OpenMP | 1 x 4 | 1.533 | 3.35 | 0.84 | 0.0 |
-| MPI, balancing off | 4 x 1 | 1.988 | 2.58 | 0.65 | 45.6 |
-| MPI, balancing on | 4 x 1 | 1.681 | 3.06 | 0.76 | 24.2 |
-| hybrid, balancing off | 2 x 2 | 1.720 | 2.99 | 0.75 | 34.7 |
-| hybrid, balancing on | 2 x 2 | 1.561 | 3.29 | 0.82 | 17.6 |
+| Sequential | 1 x 1 | 5.137 | 1.00 | 1.00 | 0% |
+| OpenMP | 1 x 4 | 1.533 | 3.35 | 0.84 | 0% |
+| MPI, no balancing | 4 x 1 | 1.988 | 2.58 | 0.65 | 45.6% |
+| MPI, balanced | 4 x 1 | 1.681 | 3.06 | 0.76 | 24.2% |
+| Hybrid, no balancing | 2 x 2 | 1.720 | 2.99 | 0.75 | 34.7% |
+| Hybrid, balanced | 2 x 2 | 1.561 | 3.29 | 0.82 | 17.6% |
 
-Flat scene (even work):
+MPI time includes waiting for slower processes. Other programs were open, so small
+differences are not meaningful. All results, including the evenly loaded `flat`
+scene, are in [`bench_results.csv`](bench_results.csv).
 
-| mode | ranks x threads | time (s) | speedup | efficiency | comm (%) |
-|---|---|---|---|---|---|
-| sequential | 1 x 1 | 5.518 | 1.00 | 1.00 | 0.0 |
-| OpenMP | 1 x 4 | 1.610 | 3.43 | 0.86 | 0.0 |
-| MPI, balancing on | 4 x 1 | 1.645 | 3.35 | 0.84 | 5.2 |
-| hybrid, balancing on | 2 x 2 | 1.647 | 3.35 | 0.84 | 2.2 |
+**CUDA** on a Tesla T4, compared with one CPU core of the same Google Colab machine:
 
-Comm % includes waiting for slower ranks. In the dam scene the ranks with the
-reservoir have more work than the ranks with the valley, so without balancing
-the valley ranks wait.
+| Grid | GPU (s) | 1 CPU core (s) | Speedup |
+|---|---|---|---|
+| 256 x 256 | 0.074 | 2.11 | 28.7 |
+| 512 x 512 | 0.251 | 8.93 | 35.5 |
+| 1024 x 1024 | 0.986 | 39.16 | 39.7 |
 
-## CUDA version
+See [`cuda/README.md`](cuda/README.md) to run it yourself.
 
-`cuda/` holds a separate version for one NVIDIA GPU. On a Tesla T4 it is 28.7 x
-to 39.7 x faster than one CPU core of the same Google Colab machine, and it
-matches the CPU solver to 6 decimal places. See `cuda/README.md`.
+## Tests and benchmark
+
+```sh
+make check          # correctness tests
+make bench          # times all modes
+```
+
+`mpirun` must be on your PATH. `make check` tests that:
+
+- sequential and parallel runs give identical files in four scenes, also while rows move between processes
+- still water around an island stays still
+- a flat dam break gives the exact depth of 1.4536 m and loses no water
+
+To run the solver without the 3D view:
+
+```sh
+mpirun -np 4 ./hydro 512 100 1 dam state.txt     # grid, steps, threads, scene, output
+```
+
+Scenes are `street`, `dam`, `river`, `flat` and `lake`. Set `BALANCE=0` to turn load balancing off.
+
+## Project structure
+
+| Path | Contents |
+|---|---|
+| `src/hydro.c` | MPI + OpenMP solver |
+| `cuda/` | CUDA version, GPU test and Google Colab notebook |
+| `web/`, `serve.py` | 3D view (WebGL2, no libraries) and its local server |
+| `compare/` | page that compares all versions |
+| `viewer/viewer.c` | older 2D viewer for macOS (`make viewer/viewer`) |
+| `check.sh`, `bench.sh` | tests and benchmark |
 
 ## Limits
 
-- Depth-averaged water: no splashes or overturning waves.
-- Ripples, foam, rain streaks and trees are drawn by the page. They do not affect the water.
+- Water is averaged over its depth, so there are no splashes or curling waves.
+- Ripples, foam, rain streaks and trees are only visual. They do not affect the water.
 - Default rain (720 mm/h) is far heavier than real rain, so that it shows quickly.
-- Not included: Amdahl's law analysis, tests on a cluster.
+- CPU speedup was measured on one 4-core computer. It was not tested on a cluster.
+
+## Credits
+
+Built with help from Claude, an AI coding assistant.
